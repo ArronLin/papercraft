@@ -81,6 +81,7 @@ skills/papercraft/
                              extract_cutouts.py (chroma-key
                              cutout splitter and despill), measure.py (look metrics), ab_sheet.py, paper_textures.py
 tests/                       node tests/unit.mjs (the kit's engine-free parts)
+                             python tests/ab_sheet.py (blind comparisons and revealed RTL labels)
                              python tests/cutouts.py (the cutout splitter on drawn sheets with known answers)
                              python tests/capture_server.py (module types, HTTP reuse and upload retries)
                              python tests/browser.py (page errors, lettering, look gates, hero clipping, video frames and
