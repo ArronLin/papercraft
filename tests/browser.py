@@ -10,7 +10,8 @@ H.mixMood, lights its lamps and panes, shows an image card's own back, and a tim
 MP4 with sound has the level it reports. Needs what capture.py needs (Python, Playwright, Chrome, ffmpeg) plus numpy
 and Pillow. About three minutes.
 """
-import argparse, os, re, runpy, shutil, subprocess, sys, tempfile, time
+import argparse, json, os, re, runpy, shutil, subprocess, sys, tempfile, time
+from fractions import Fraction
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -34,15 +35,16 @@ def tail(text, n=6):
 
 
 def video_frames(mp4):
-    """Every frame of an MP4 as (grey of the top half, rgb of the bottom half), read at the centre of each half."""
+    """Video timing and each frame's grey and RGB values, read at the centre of each half."""
     import numpy as np
-    p = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height',
-                        '-of', 'csv=p=0', mp4], capture_output=True, text=True).stdout.strip().split(',')
-    w, h = int(p[0]), int(p[1])
+    p = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+                        'stream=width,height,avg_frame_rate,duration', '-of', 'json', mp4], capture_output=True, text=True)
+    stream = json.loads(p.stdout)['streams'][0]
+    w, h = stream['width'], stream['height']
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', mp4, '-vf', 'scale=in_color_matrix=bt709:in_range=tv,format=rgb24',
                           '-f', 'rawvideo', '-'], capture_output=True).stdout
     fr = np.frombuffer(raw, dtype=np.uint8).reshape(-1, h, w, 3).astype(float)
-    return [(float(f[h // 8:h * 3 // 8, w // 4:w * 3 // 4].mean()), f[h * 5 // 8:h * 7 // 8, w // 4:w * 3 // 4].reshape(-1, 3).mean(0)) for f in fr]
+    return stream, [(float(f[h // 8:h * 3 // 8, w // 4:w * 3 // 4].mean()), f[h * 5 // 8:h * 7 // 8, w // 4:w * 3 // 4].reshape(-1, 3).mean(0)) for f in fr]
 
 
 def audio_levels(mp4):
@@ -160,13 +162,16 @@ def main():
         steps = os.path.join(HERE, 'pages', 'steps').replace('\\', '/')
         for label, extra, want_fast in (('fast path', [], True), ('PNG path', ['--png-frames'], False)):
             out = f'{tmp}/video_{label.split()[0].lower()}'
-            rc, log = py(CAPTURE, steps, 'a:timeline=0.5,30', 'b:timeline=0.4,30,0.2', '--size', '640x360', '--out', out, *extra)
-            if not check(rc == 0, f'{label}: two clips encode', '' if rc == 0 else tail(log)):
+            rc, log = py(CAPTURE, steps, 'a:timeline=0.5,30', 'b:timeline=0.4,30,0.2', 'c:timeline=0.4,29.97',
+                         '--size', '640x360', '--out', out, *extra)
+            if not check(rc == 0, f'{label}: three clips encode', '' if rc == 0 else tail(log)):
                 continue
             fast = log.count('through WebCodecs')
-            check(fast == (2 if want_fast else 0), f'{label}: the frames came the expected way', f'{fast} of 2 clips through WebCodecs')
-            for clip, first, count in (('a', 1, 15), ('b', 7, 12)):
-                fr = video_frames(f'{out}/{clip}.mp4')
+            check(fast == (3 if want_fast else 0), f'{label}: the frames came the expected way', f'{fast} of 3 clips through WebCodecs')
+            for clip, first, count, rate in (('a', 1, 15, 30), ('b', 7, 12, 30), ('c', 1, 12, Fraction(30000, 1001))):
+                stream, fr = video_frames(f'{out}/{clip}.mp4')
+                check(Fraction(stream['avg_frame_rate']) == rate and abs(float(stream['duration']) - count / rate) < 0.0001,
+                      f'{label}, clip {clip}: frame rate and duration', f"{stream['avg_frame_rate']} fps, {stream['duration']} s")
                 want = [first + i for i in range(count)]
                 got = [round(g / 16) % 16 for g, _ in fr]
                 check(len(fr) == count and got == [s % 16 for s in want], f'{label}, clip {clip}: every frame is its own step', f'{len(fr)} frames, steps {got}')
