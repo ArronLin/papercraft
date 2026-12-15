@@ -187,7 +187,8 @@ Pitfalls:
   icon the line is 1-2 px (6 % of the half-size). An even pale band all round reads as a sticker halo at any size.
 - **Pale on pale** (a snowflake on snow) does not read. Mount the piece on a darker backing sheet cut a little larger
   (slate blue `#5f86b4` on snow).
-- Icons need no image generation. If the user asks you to generate some, see SKILL.md section 2 and `image-gen.md`.
+- Draw icons directly or use approved ornaments from [the media guide](media-generation.md) and
+  [image sheets](image-gen.md) section 8. Set accessible labels and live text in the page.
 - On phones, size full-screen pages with `100dvh` (or `svh`), not `vh`, and keep overlays inside
   `env(safe-area-inset-*)` (with `viewport-fit=cover`): `formats.md` section 8.
 
@@ -279,6 +280,12 @@ Other pairs:
 - Ink on sage or teal is about 3.3:1, so use those colours for icons, not behind text.
 
 ## 6. Web pages and app UIs
+
+Try [the local album](../assets/gallery/index.html) and compare its [720p capture](../assets/gallery/range/paper-ui.jpg).
+The picture has a tilted mount with four folded corners. Choose a frame to see the selected print press into
+the sheet. Launch the clip to see the mount straighten and clear the video controls. The page works from a
+local folder. Its [styles](../assets/gallery/album.css) and [controls](../assets/gallery/album.js) are small
+examples of stock, edges, keyboard navigation and reduced motion.
 
 The same rules hold in HTML:
 - cards are layered paper with a thickness edge and two shadows;

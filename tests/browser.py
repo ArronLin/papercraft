@@ -1,6 +1,6 @@
 """The templates and the capture pipeline in a real browser, start to finish.
 
-    python -I -B tests/browser.py [--keep <dir>] [--only loading,lettering,stills,formats,pages,video,film,audio]
+    python -I -B tests/browser.py [--keep <dir>] [--only loading,lettering,sightlines,gallery,stills,formats,pages,video,film,audio]
 
 Runs scripts/capture.py the way a build would and checks what comes out: the 3D template builds with no page error,
 passes the look gates in day, dusk and night, and its hero's cards do not cut into each other; a vertical frame
@@ -92,10 +92,66 @@ def check_loading(browser, tmp, check):
     check(not ready and not errors, 'a missing readiness signal times out separately from a page error')
 
 
+def check_gallery(browser, check):
+    """The album must work from a local copy, including all stills and clips."""
+    gallery = Path(ASSETS, 'gallery')
+    page = browser.new_page(viewport={'width': 1280, 'height': 720}, reduced_motion='reduce')
+    errors = []
+    page.on('pageerror', lambda exc: errors.append(str(exc)))
+    page.on('request', lambda req: errors.append(req.url) if req.url.startswith(('http:', 'https:')) else None)
+    page.goto((gallery / 'index.html').as_uri())
+    page.set_default_timeout(8000)
+    files = list(gallery.rglob('*.jpg')) + list(gallery.rglob('*.webp')) + list(gallery.rglob('*.mp4'))
+    visited = set()
+    for section in ('motion', 'worlds', 'studies'):
+        page.click(f'nav [data-set="{section}"]')
+        page.wait_for_selector(f'body[data-set="{section}"]')
+        page.click('#browse')
+        entries = page.locator('#list a').evaluate_all('links => links.map(a => [a.href, a.textContent])')
+        page.keyboard.press('Escape')
+        check(len(entries) > 0 and not page.is_visible('dialog'), f'{section} index opens and closes')
+        for url, title in entries:
+            page.goto(url)
+            page.get_by_role('heading', name=title, exact=True).wait_for()
+            if section == 'motion':
+                page.click('#play')
+                page.wait_for_function("() => document.querySelector('video:not([hidden])')?.currentTime > 0")
+                visited.add(page.locator('video').evaluate('v => v.currentSrc'))
+                page.click('#play')
+            else:
+                assert not page.is_visible('#play'), url
+            result = page.evaluate("""async () => {
+                const files = [], buttons = [...document.querySelectorAll('#keys button')];
+                for (const button of buttons.length ? buttons : [null]) {
+                    if (button) button.click();
+                    const picture = document.querySelector('#still img');
+                    await picture.decode();
+                    if (!picture.offsetWidth || !document.querySelector('video').hidden) throw Error(location.href);
+                    files.push(picture.src);
+                }
+                return files;
+            }""")
+            visited.update(result)
+    check(visited == {f.as_uri() for f in files} and not errors, 'every gallery asset opens offline', ' '.join(errors))
+    page.set_viewport_size({'width': 320, 'height': 640})
+    page.click('nav [data-set="motion"]')
+    page.click('#browse')
+    page.locator('#list a').nth(1).click()
+    page.wait_for_selector('#keys button')
+    page.click('#play')
+    page.wait_for_function("() => document.querySelector('video:not([hidden])')?.currentTime > 0")
+    check(page.evaluate("""() => {
+          const rect = document.querySelector('video').getBoundingClientRect();
+          return document.documentElement.scrollWidth <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+    }"""),
+          'playing a clip on a narrow phone brings the picture into view')
+    page.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--keep', default='', help='keep the captures in this folder')
-    ap.add_argument('--only', default='', help='comma-separated parts: stills, formats, pages, video, film, audio')
+    ap.add_argument('--only', default='', help='comma-separated parts: loading, lettering, sightlines, gallery, stills, formats, pages, video, film, audio')
     a = ap.parse_args()
     for tool in ('ffmpeg', 'ffprobe'):
         if not shutil.which(tool):
@@ -105,7 +161,7 @@ def main():
     except ImportError as e:
         sys.exit(f'browser.py: {e}; pip install numpy pillow playwright')
     from PIL import Image
-    parts = [p.strip() for p in a.only.split(',') if p.strip()] or ['loading', 'lettering', 'stills', 'formats', 'pages', 'video', 'film', 'audio']
+    parts = [p.strip() for p in a.only.split(',') if p.strip()] or ['loading', 'lettering', 'sightlines', 'gallery', 'stills', 'formats', 'pages', 'video', 'film', 'audio']
     tmp = (a.keep or tempfile.mkdtemp(prefix='pc_browser_')).replace('\\', '/')
     os.makedirs(tmp, exist_ok=True)
     fails, n = [], 0
@@ -118,21 +174,26 @@ def main():
             fails.append(what)
         return ok
 
-    if 'loading' in parts or 'lettering' in parts:
+    fixtures = [name for name in ('lettering', 'sightlines') if name in parts]
+    if 'loading' in parts or 'gallery' in parts or fixtures:
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
             try: browser = pw.chromium.launch(channel='chrome')
             except Exception: browser = pw.chromium.launch()
             if 'loading' in parts:
                 check_loading(browser, tmp, check)
-            if 'lettering' in parts:
+            if 'gallery' in parts:
+                check_gallery(browser, check)
+            if fixtures:
                 port, _ = runpy.run_path(CAPTURE)['serve'](REPO, {})
+            for fixture in fixtures:
                 page = browser.new_page()
                 errors = []
                 page.on('pageerror', lambda exc: errors.append(str(exc)))
-                page.goto(f'http://127.0.0.1:{port}/tests/pages/lettering/index.html')
+                page.goto(f'http://127.0.0.1:{port}/tests/pages/{fixture}/index.html')
                 results = page.evaluate('window.checks')
-                if check(results and not errors, 'lettering fixture ran', ' '.join(errors)):
+                page.close()
+                if check(results and not errors, f'{fixture} fixture ran', ' '.join(errors)):
                     for result in results:
                         check(result['ok'], result['name'])
             browser.close()

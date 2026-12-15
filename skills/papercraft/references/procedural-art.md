@@ -531,7 +531,8 @@ export function buildAtlas(items, sheet, { size = 2048, pad = 8, bleed = 4, page
 - One fixed print density for all sprites of a kind (px per world unit), sized so the sprite lands at 1-2 texels per
   screen pixel; the rim in px follows from it. Bake 4-6 seeds per kind (section 0), never repeat one inside a
   cluster, and keep at most ~3 identical props in view.
-- Generated art arrives another way: `scripts/extract_cutouts.py` writes one transparent PNG per piece, mounted with
+- For [supplied or generated sheets](media-generation.md), `scripts/extract_cutouts.py` writes one transparent
+  PNG per piece, mounted with
   `imageCard` (`image-gen.md` section 8). To pack those into this atlas, write the same contract for them (`rect`,
   `outline`, `kind`, `pxPerUnit`, `aspect`, `tone`).
 
