@@ -559,6 +559,46 @@ def encode_mp4(source, colour, fps, n, mp4, paper_wav=None, music_wav=None, pape
     return safe_replace(tmp_mp4, mp4)
 
 
+def load_page(pg, url, hk, errors, timeout_ms=300_000):
+    """Wait for this page's hook, even when a single render takes several seconds."""
+    from playwright.sync_api import Error, TimeoutError
+
+    before = len(errors)
+    waiting = False
+
+    def fail(message):
+        nonlocal waiting
+        errors.append(message)
+        if waiting:
+            # This page cannot be captured. Cancel the outstanding wait without delaying the error report.
+            waiting = False
+            pg.close()
+
+    pg.on('pageerror', lambda e: fail(str(e)))
+    pg.on('crash', lambda *_: fail('the page crashed'))
+    pg.on('response', lambda r: fail(f'HTTP {r.status} loading {r.url}')
+          if r.status >= 400 and r.request.resource_type in ('script', 'document') else None)
+    pg.on('requestfailed', lambda req: fail(f'request failed ({req.failure}) loading {req.url}')
+          if req.resource_type in ('script', 'document') else None)
+    try:
+        pg.goto(url)
+        if len(errors) > before:
+            return False
+        # A series of short timeouts can cancel every probe on a busy software renderer.
+        waiting = True
+        pg.wait_for_function(f'{hk} && {hk}.ready', timeout=timeout_ms)
+        return len(errors) == before
+    except TimeoutError as exc:
+        if not waiting:  # navigation itself timed out
+            errors.append(str(exc))
+    except Error as exc:
+        if len(errors) == before:  # keep the original error when fail() closed the page
+            errors.append(str(exc))
+    finally:
+        waiting = False
+    return False
+
+
 def main():
     try:
         sys.stdout.reconfigure(line_buffering=True)
@@ -612,22 +652,8 @@ def main():
                 if pg: pg.close()
                 pg = b.new_page(viewport={'width': W, 'height': H})
                 pg.on('console', lambda m: logs.append(f'{m.type}: {m.text}') if m.type in ('error', 'warning') else None)
-                pg.on('pageerror', lambda e: errors.append(str(e)))
-                pg.on('crash', lambda *_: errors.append('the page crashed'))
-                pg.on('response', lambda r: errors.append(f'HTTP {r.status} loading {r.url}') if r.status >= 400 and r.request.resource_type in ('script', 'document') else None)
-                pg.on('requestfailed', lambda req: errors.append(f'request failed ({req.failure}) loading {req.url}') if req.resource_type in ('script', 'document') else None)
-                e0 = len(errors)   # an error on an earlier page is reported at the end, not here; snapshot taken before goto so an exception thrown while the page loads surfaces now instead of at the readiness deadline
-                pg.goto(f'http://127.0.0.1:{port}/{page}?{q}')
-                ready = False
-                deadline = time.monotonic() + 300.0
-                while time.monotonic() < deadline and len(errors) == e0:
-                    try:
-                        pg.wait_for_function(f'{hk} && {hk}.ready', timeout=300)
-                        ready = True
-                        break
-                    except Exception:
-                        pass
-                if len(errors) > e0 or not ready:
+                e0 = len(errors)
+                if not load_page(pg, f'http://127.0.0.1:{port}/{page}?{q}', hk, errors):
                     print('the page failed while loading:' if len(errors) > e0 else f'the page never became ready (no window.{hook}.ready after 300 s):')
                     for e in errors: print('  PAGE ERROR', e)
                     for l in logs[:30]: print('  ', l[:300])

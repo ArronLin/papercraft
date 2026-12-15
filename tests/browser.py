@@ -1,6 +1,6 @@
 """The templates and the capture pipeline in a real browser, start to finish.
 
-    python -I -B tests/browser.py [--keep <dir>] [--only stills,formats,pages,video,film,audio]
+    python -I -B tests/browser.py [--keep <dir>] [--only loading,stills,formats,pages,video,film,audio]
 
 Runs scripts/capture.py the way a build would and checks what comes out: the 3D template builds with no page error,
 passes the look gates in day, dusk and night, and its hero's cards do not cut into each other; a vertical frame
@@ -10,7 +10,8 @@ H.mixMood, lights its lamps and panes, shows an image card's own back, and a tim
 MP4 with sound has the level it reports. Needs what capture.py needs (Python, Playwright, Chrome, ffmpeg) plus numpy
 and Pillow. About three minutes.
 """
-import argparse, os, re, shutil, subprocess, sys, tempfile
+import argparse, os, re, runpy, shutil, subprocess, sys, tempfile, time
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, '..')).replace(os.sep, '/')
@@ -52,6 +53,43 @@ def audio_levels(mp4):
     return (float(i[-1]), float(pk[-1])) if i and pk else None
 
 
+def check_loading(browser, tmp, check):
+    load = runpy.run_path(CAPTURE)['load_page']
+    fixture = Path(tmp, 'loading.html').resolve()
+    hook = 'window.customHook'
+    # Use a warm browser so the failure test measures page handling, not Chrome startup.
+    def attempt(js, timeout=10000):
+        fixture.write_text(f'<!doctype html><script>{js}</script>', encoding='utf-8')
+        page = browser.new_page()
+        errors = ['an earlier page']
+        start = time.monotonic()
+        ready = load(page, fixture.as_uri(), hook, errors, timeout)
+        elapsed = time.monotonic() - start
+        if not page.is_closed():
+            page.close()
+        return ready, errors[1:], elapsed
+
+    for label, js in [('inline', 'throw Error("inline failure")'),
+                      ('delayed', 'setTimeout(() => { throw Error("delayed failure") }, 150)')]:
+        ready, errors, elapsed = attempt(js)
+        check(not ready and any(f'{label} failure' in err for err in errors) and elapsed < 5,
+              f'{label} exception interrupts loading', f'{elapsed:.2f} s, {errors}')
+    ready, errors, _ = attempt('''setTimeout(() => {
+      const script = document.createElement('script');
+      script.src = 'missing-module.js';
+      document.head.append(script);
+    }, 50)''')
+    check(not ready and any('missing-module.js' in err for err in errors), 'a failed script request interrupts loading')
+    ready, errors, _ = attempt('''setTimeout(() => {
+      const end = performance.now() + 800;
+      while (performance.now() < end) {}  // one render longer than the old 300 ms probe
+      window.customHook = { ready: true };
+    }, 50)''')
+    check(ready and not errors, 'a slow render finishes despite errors on an earlier page')
+    ready, errors, _ = attempt('window.customHook = { ready: false }', timeout=150)
+    check(not ready and not errors, 'a missing readiness signal times out separately from a page error')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--keep', default='', help='keep the captures in this folder')
@@ -65,7 +103,7 @@ def main():
     except ImportError as e:
         sys.exit(f'browser.py: {e}; pip install numpy pillow playwright')
     from PIL import Image
-    parts = [p.strip() for p in a.only.split(',') if p.strip()] or ['stills', 'formats', 'pages', 'video', 'film', 'audio']
+    parts = [p.strip() for p in a.only.split(',') if p.strip()] or ['loading', 'stills', 'formats', 'pages', 'video', 'film', 'audio']
     tmp = (a.keep or tempfile.mkdtemp(prefix='pc_browser_')).replace('\\', '/')
     os.makedirs(tmp, exist_ok=True)
     fails, n = [], 0
@@ -77,6 +115,14 @@ def main():
         if not ok:
             fails.append(what)
         return ok
+
+    if 'loading' in parts:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            try: browser = pw.chromium.launch(channel='chrome')
+            except Exception: browser = pw.chromium.launch()
+            check_loading(browser, tmp, check)
+            browser.close()
 
     T3 = ['--page', 'templates/popup-3d/index.html']
     if 'stills' in parts:
