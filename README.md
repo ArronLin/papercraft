@@ -56,7 +56,7 @@ skills/papercraft/
 |-- assets/
 |   |-- lib/                 the plumbing, import as is:
 |   |                        paperkit-2d.js (paper sheets, cut outlines, ngon/roundedRect/cloud, outline validation,
-|   |                        layered print, drawing-to-cut, 2D decks)
+|   |                        layered print, upright and right-to-left lettering, drawing-to-cut, 2D decks)
 |   |                        paperkit-3d.js (paper material, cards with thickness, laminated imageCard cutouts,
 |   |                        extrudedLayerStack reliefs, hinges, the cross family, fan pairs, box folds, prism folds
 |   |                        on any plan, platforms, PCSS soft shadows, macro lens)
@@ -83,7 +83,7 @@ skills/papercraft/
 tests/                       node tests/unit.mjs (the kit's engine-free parts)
                              python tests/cutouts.py (the cutout splitter on drawn sheets with known answers)
                              python tests/capture_server.py (module types, HTTP reuse and upload retries)
-                             python tests/browser.py (page errors, look gates, hero clipping, video frames and
+                             python tests/browser.py (page errors, lettering, look gates, hero clipping, video frames and
                              colour on both capture paths, a film's light, lamps, stills and audio levels)
 ```
 

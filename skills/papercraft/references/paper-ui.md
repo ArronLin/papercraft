@@ -252,11 +252,16 @@ the brightness on top.
 
 | Use | Setting |
 |---|---|
-| Font | `Georgia, 'Times New Roman', serif` everywhere; no web font needed |
-| Labels | weight 600, uppercase, letter-spacing 0.14-0.16 em (hand-made small caps); ink alpha 0.72 at large sizes |
+| Font | `Georgia, 'Times New Roman', serif` with local fallbacks for the language of each label |
+| Labels | Latin small caps use weight 600, uppercase and letter-spacing 0.14-0.16 em. Keep joined scripts at normal spacing. Use ink alpha 0.72 at large sizes. |
 | Numbers | italic, ink alpha 0.86 |
 | Body text (web) | weight 400, 16-18 px, line-height 1.5, ink alpha 0.8 or more |
 | Smallest label | 9 px at 720p (7 px was unreadable) |
+
+For right-to-left text set the language and direction on the label or its enclosing element, for example
+`<button class="btn" lang="ar" dir="rtl">افتح الكتاب</button>`. Keep letters in reading order and let the
+browser shape them. Use `dir="auto"` on user-provided text. For printed signs see `P.text` in
+`procedural-art.md` section 4.
 
 WCAG 2 contrast of ink on the page:
 
@@ -301,6 +306,8 @@ body { margin: 0; background: var(--surround); color: var(--ink); font: 17px/1.5
          box-shadow: var(--cut), 1px 2px 0 var(--edge), var(--contact), var(--cast); padding: 1.5rem 1.75rem; }
 .panel .panel { --cast: 3px 5px 8px rgb(74 44 34 / .2); }   /* a card on a card: a smaller gap, a smaller shadow */
 .label { font-weight: 600; text-transform: uppercase; letter-spacing: .16em; font-size: .78rem; }
+.label:is(:lang(ar), :dir(rtl)) { letter-spacing: normal; text-transform: none;
+  font-family: 'Geeza Pro', 'SF Arabic', 'Amiri', 'Times New Roman', serif; }
 ```
 
 **Fibre.** In a page, generate the kit's sheet once and use it as a seamless tile:
@@ -359,6 +366,8 @@ function deckle(el, seed = 1, amp = 0.02) {
        color: var(--ink); background: var(--paper, none), var(--page); border: 0; border-radius: 3px 4px 3px 5px;
        padding: .75em 1.25em; box-shadow: var(--cut), 1px 2px 0 var(--edge), var(--contact), var(--cast);
        transition: transform .08s, box-shadow .08s; }
+.btn:is(:lang(ar), :dir(rtl)) { letter-spacing: normal; text-transform: none;
+  font-family: 'Geeza Pro', 'SF Arabic', 'Amiri', 'Times New Roman', serif; }
 .btn:hover { transform: translateY(-1px); }                          /* lifted a hair: no glow, no colour change */
 .btn:active { transform: translate(1px, 2px); box-shadow: var(--cut), 0 0 0 var(--edge), 1px 1px 1px rgb(74 44 34 / .45); } /* pressed flat */
 .btn:focus-visible { outline: 2px dashed var(--ink); outline-offset: 3px; }  /* an inked focus ring, always visible */

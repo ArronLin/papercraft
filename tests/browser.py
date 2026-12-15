@@ -1,6 +1,6 @@
 """The templates and the capture pipeline in a real browser, start to finish.
 
-    python -I -B tests/browser.py [--keep <dir>] [--only loading,stills,formats,pages,video,film,audio]
+    python -I -B tests/browser.py [--keep <dir>] [--only loading,lettering,stills,formats,pages,video,film,audio]
 
 Runs scripts/capture.py the way a build would and checks what comes out: the 3D template builds with no page error,
 passes the look gates in day, dusk and night, and its hero's cards do not cut into each other; a vertical frame
@@ -105,7 +105,7 @@ def main():
     except ImportError as e:
         sys.exit(f'browser.py: {e}; pip install numpy pillow playwright')
     from PIL import Image
-    parts = [p.strip() for p in a.only.split(',') if p.strip()] or ['loading', 'stills', 'formats', 'pages', 'video', 'film', 'audio']
+    parts = [p.strip() for p in a.only.split(',') if p.strip()] or ['loading', 'lettering', 'stills', 'formats', 'pages', 'video', 'film', 'audio']
     tmp = (a.keep or tempfile.mkdtemp(prefix='pc_browser_')).replace('\\', '/')
     os.makedirs(tmp, exist_ok=True)
     fails, n = [], 0
@@ -118,12 +118,23 @@ def main():
             fails.append(what)
         return ok
 
-    if 'loading' in parts:
+    if 'loading' in parts or 'lettering' in parts:
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
             try: browser = pw.chromium.launch(channel='chrome')
             except Exception: browser = pw.chromium.launch()
-            check_loading(browser, tmp, check)
+            if 'loading' in parts:
+                check_loading(browser, tmp, check)
+            if 'lettering' in parts:
+                port, _ = runpy.run_path(CAPTURE)['serve'](REPO, {})
+                page = browser.new_page()
+                errors = []
+                page.on('pageerror', lambda exc: errors.append(str(exc)))
+                page.goto(f'http://127.0.0.1:{port}/tests/pages/lettering/index.html')
+                results = page.evaluate('window.checks')
+                if check(results and not errors, 'lettering fixture ran', ' '.join(errors)):
+                    for result in results:
+                        check(result['ok'], result['name'])
             browser.close()
 
     T3 = ['--page', 'templates/popup-3d/index.html']
