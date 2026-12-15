@@ -80,11 +80,11 @@ skills/papercraft/
                              time= stills of a film, --audio mix, --loop, --verify-frames, walks, build report),
                              extract_cutouts.py (chroma-key
                              cutout splitter and despill), measure.py (look metrics), ab_sheet.py, paper_textures.py
-tests/                       node tests/unit.mjs (the kit's engine-free parts); python tests/cutouts.py (the
-                             cutout splitter on drawn sheets with known answers); python tests/browser.py (the
-                             templates in a real browser: page errors, look gates, hero clipping, video frames
-                             and colour on both capture paths, a film's light, lamps and stills, audio levels;
-                             about three minutes)
+tests/                       node tests/unit.mjs (the kit's engine-free parts)
+                             python tests/cutouts.py (the cutout splitter on drawn sheets with known answers)
+                             python tests/capture_server.py (module types, HTTP reuse and upload retries)
+                             python tests/browser.py (page errors, look gates, hero clipping, video frames and
+                             colour on both capture paths, a film's light, lamps, stills and audio levels)
 ```
 
 The templates are a fixed harness with a replaceable look: serve `skills/papercraft/assets/` over http

@@ -119,42 +119,37 @@ def serve(root, upload_state):
         def log_message(self, *a):
             pass
 
-        def _reject(self, code, body_read=False):
-            # answer with a complete zero-length reply the client can read at once; when the
-            # request body is still unread, drain it first so a keep-alive connection stays usable
-            if not body_read:
-                try:
-                    n = int(self.headers.get('Content-Length', '0') or '0')
-                except ValueError:
-                    n = -1
-                if n < 0 or n > MAX_CHUNK:
-                    self.close_connection = True
-                    n = 0
-                while n > 0:
-                    chunk = self.rfile.read(min(n, 65536))
-                    if not chunk:
-                        self.close_connection = True
-                        break
-                    n -= len(chunk)
+        def _reject(self, code, *, unread=0, close=False):
+            # Reuse a connection only after consuming the entire bounded request body.
+            while unread:
+                chunk = self.rfile.read(min(unread, 65536))
+                if not chunk:
+                    close = True
+                    break
+                unread -= len(chunk)
             self.send_response(code)
             self.send_header('Content-Length', '0')
+            if close:
+                self.send_header('Connection', 'close')
             self.end_headers()
 
         def do_POST(self):
-            m = re.fullmatch(rf'/__pc_chunk/{token}/(\d+)', self.path)
+            # The recorder sends a Uint8Array, so its byte count is known up front.
+            m = re.fullmatch(rf'/__pc_chunk/{token}/([0-9]{{1,20}})', self.path)
+            lengths = self.headers.get_all('Content-Length', [])
+            if ('Transfer-Encoding' in self.headers or len(lengths) != 1
+                    or not re.fullmatch(r'[0-9]{1,20}', lengths[0]) or int(lengths[0]) > MAX_CHUNK):
+                self._reject(400 if m else 404, close=True); return
+            n = int(lengths[0])
             if not m:
-                self._reject(404); return
-            try:
-                n = int(self.headers.get('Content-Length', '0'))
-            except ValueError:
-                n = -1
-            if n < 0 or n > MAX_CHUNK:
-                self._reject(400); return
-            data = self.rfile.read(n) if n > 0 else b''
+                self._reject(404, unread=n); return
+            data = self.rfile.read(n)
+            if len(data) != n:
+                self._reject(400, close=True); return
             with lock:   # chunks are numbered: a retried upload is written once, and only in order
                 fp, seq = upload_state.get('fp'), int(m[1])
                 if fp is None or seq > upload_state.get('seq', 0):
-                    self._reject(409, body_read=True); return
+                    self._reject(409); return
                 if seq == upload_state.get('seq', 0):
                     fp.write(data)
                     upload_state['seq'] = seq + 1
